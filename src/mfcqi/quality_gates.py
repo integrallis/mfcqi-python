@@ -86,13 +86,16 @@ class QualityGateEvaluator:
         Evaluate analysis results against quality gates.
 
         Args:
-            analysis_result: Dictionary containing mfcqi_score and metric_scores
+            analysis_result: Dictionary containing mfcqi_score and metric_scores, and optionally
+                metric_statuses. A gate on an ``unavailable`` metric fails: it was not measured,
+                so nothing shows that it meets the threshold.
 
         Returns:
             QualityGateResult with pass/fail details
         """
         mfcqi_score = analysis_result.get("mfcqi_score", 0.0)
         metric_scores = analysis_result.get("metric_scores", {})
+        unavailable = unavailable_metrics(analysis_result.get("metric_statuses", {}))
 
         # Check overall MFCQI score
         overall_result = True
@@ -104,13 +107,24 @@ class QualityGateEvaluator:
         for gate_name, threshold in self.config.overall_gates.items():
             if gate_name == "mfcqi_score":
                 continue
-            if gate_name in metric_scores and metric_scores[gate_name] < threshold:
+            if gate_name in unavailable or (
+                gate_name in metric_scores and metric_scores[gate_name] < threshold
+            ):
                 overall_result = False
 
         # Check individual metric gates
         metric_results = []
         for metric_name, threshold in self.config.metric_gates.items():
-            if metric_name in metric_scores:
+            if metric_name in unavailable:
+                metric_results.append(
+                    {
+                        "metric": metric_name,
+                        "threshold": threshold,
+                        "actual": None,
+                        "passed": False,
+                    }
+                )
+            elif metric_name in metric_scores:
                 actual_value = metric_scores[metric_name]
                 passed = actual_value >= threshold
 
@@ -132,6 +146,19 @@ class QualityGateEvaluator:
             overall_result=overall_result,
             metric_results=metric_results,
         )
+
+
+def unavailable_metrics(statuses: dict[str, Any]) -> dict[str, str]:
+    """Return the metrics that could not be measured, with the reason.
+
+    Accepts one status per metric, or a list of them when several paths were analyzed.
+    """
+    unavailable = {}
+    for name, status in statuses.items():
+        for entry in status if isinstance(status, list) else [status]:
+            if isinstance(entry, dict) and entry.get("status") == "unavailable":
+                unavailable[name] = str(entry.get("error", ""))
+    return unavailable
 
 
 def find_quality_gate_config(project_path: Path) -> Path | None:

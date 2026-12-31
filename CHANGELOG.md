@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Reports list source files that could not be parsed, with line and reason, instead of silently
+  leaving them out of the score. JSON has `source_files`; SARIF has tool notifications.
+
+### Changed
+- A dependency scan that fails, for example offline, no longer gets a perfect score. Dependency
+  Security has the status `unavailable` and is left out of the score, and a quality gate on it fails.
+  If other dependencies are known to be vulnerable, the metric is still scored, with a warning.
+- A codebase in which no file can be parsed scores 0.0.
+
+### Fixed
+- Dependency Security ignores dependency files in virtual environments and build output.
+
 ## [0.0.7] - 2026-12-31
 
 **Scores change for most code, mostly upward. Review `--min-score` and quality gate thresholds when

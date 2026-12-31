@@ -8,6 +8,14 @@ from pathlib import Path
 from typing import Any, Union
 
 
+class MetricUnavailableError(Exception):
+    """A metric could not be measured, so it has no score, good or bad.
+
+    Raised by ``extract`` when, for example, a vulnerability service is unreachable. The calculator
+    leaves the metric out of the score and reports its status as ``unavailable``.
+    """
+
+
 class Metric(ABC):
     """Abstract base class for all quality metrics using Template Method pattern."""
 
