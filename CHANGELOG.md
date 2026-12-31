@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-31
+
+**A quality gate on Dependency Security now fails if the scan cannot run**, for example in offline CI.
+Released together with the Java edition 0.9.0.
+
 ### Added
 - Reports list source files that could not be parsed, with line and reason, instead of silently
   leaving them out of the score. JSON has `source_files`; SARIF has tool notifications.
