@@ -111,3 +111,26 @@ def test_metric_weight():
 
     metric = SecretsExposureMetric()
     assert metric.get_weight() == 0.85
+
+
+def test_ignores_generated_and_dependency_directories(tmp_path):
+    """Build output, dependencies and VCS data are not the project's own secrets."""
+    from mfcqi.metrics.secrets_exposure import SecretsExposureMetric
+
+    for directory in ("build/reports", "module/target", "node_modules/x", ".git/x", ".venv/lib"):
+        (tmp_path / directory).mkdir(parents=True)
+        (tmp_path / directory / "out.txt").write_text('key = "AKIAIOSFODNN7EXAMPLE"\n')
+
+    assert SecretsExposureMetric().extract(tmp_path) == 0.0
+
+
+def test_still_scans_hidden_configuration_and_roots_named_build(tmp_path):
+    """Hidden config is where real secrets turn up, and the root's own name must not matter."""
+    from mfcqi.metrics.secrets_exposure import SecretsExposureMetric
+
+    root = tmp_path / "build" / "app"
+    (root / ".github" / "workflows").mkdir(parents=True)
+    for name in ("local.env", ".env", ".github/workflows/ci.yml"):
+        (root / name).write_text('key = "AKIAIOSFODNN7EXAMPLE"\n')
+
+    assert SecretsExposureMetric().extract(root) == 3.0
