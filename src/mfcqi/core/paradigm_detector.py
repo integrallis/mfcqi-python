@@ -83,7 +83,10 @@ class ParadigmDetector:
 
         for py_file in py_files:
             # Skip test files for paradigm detection
-            if "test" in str(py_file).lower():
+            relative = (
+                py_file.relative_to(codebase_path) if codebase_path.is_dir() else Path(py_file.name)
+            )
+            if "test" in str(relative).lower():
                 continue
 
             try:

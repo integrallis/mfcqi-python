@@ -1,0 +1,24 @@
+class C0:
+    def m0(self):
+        return 0
+class C1(C0):
+    def m1(self):
+        return 1
+class C2(C1):
+    def m2(self):
+        return 2
+class C3(C2):
+    def m3(self):
+        return 3
+class C4(C3):
+    def m4(self):
+        return 4
+class C5(C4):
+    def m5(self):
+        return 5
+class C6(C5):
+    def m6(self):
+        return 6
+class C7(C6):
+    def m7(self):
+        return 7

@@ -58,8 +58,10 @@ def get_python_files(codebase: Path, exclude_tests: bool = False) -> list[Path]:
     # Directory traversal
     for py_file in codebase.rglob("*.py"):
         # Check if any parent directory should be excluded
+        # (below the analyzed root only: the root's own location must not matter)
+        relative = py_file.relative_to(codebase)
         should_exclude = False
-        for part in py_file.parts:
+        for part in relative.parts:
             if part in EXCLUDED_DIRS or part.startswith("."):
                 should_exclude = True
                 break
@@ -68,7 +70,7 @@ def get_python_files(codebase: Path, exclude_tests: bool = False) -> list[Path]:
             continue
 
         # Optionally exclude test files
-        if exclude_tests and ("test" in py_file.stem.lower() or "tests" in str(py_file.parent)):
+        if exclude_tests and ("test" in py_file.stem.lower() or "tests" in str(relative.parent)):
             continue
 
         py_files.append(py_file)

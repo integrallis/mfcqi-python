@@ -19,6 +19,7 @@ Core metrics include:
 """
 
 import logging
+import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +42,7 @@ from mfcqi.metrics.rfc import RFCMetric
 from mfcqi.metrics.secrets_exposure import SecretsExposureMetric
 from mfcqi.metrics.security import SecurityMetric
 from mfcqi.metrics.type_safety import TypeSafetyMetric
+from mfcqi.smell_detection.ast_code_smells import ASTCodeSmellDetector
 from mfcqi.smell_detection.ast_test_smells import ASTTestSmellDetector
 from mfcqi.smell_detection.pyexamine import PyExamineDetector
 
@@ -58,7 +60,7 @@ class _MetricEvaluation:
 
 
 class MFCQICalculator:
-    """Calculates MFCQI score using geometric mean of multiple metrics."""
+    """Calculates MFCQI score using a weighted geometric mean of multiple metrics."""
 
     def __init__(
         self,
@@ -89,7 +91,8 @@ class MFCQICalculator:
             "secrets_exposure": SecretsExposureMetric(),  # detect-secrets
             "code_smell_density": CodeSmellDensity(
                 detectors=[
-                    PyExamineDetector(),  # Production code smells (architectural/design/implementation)
+                    ASTCodeSmellDetector(),  # Production code smells (built in)
+                    PyExamineDetector(),  # Additional production smells, if installed
                     ASTTestSmellDetector(),  # Test smells
                 ]
             ),  # Multi-layer smell detection
@@ -120,7 +123,7 @@ class MFCQICalculator:
         self.last_metric_statuses: dict[str, dict[str, Any]] = {}
 
     def calculate(self, codebase: Path) -> float:
-        """Calculate MFCQI score using geometric mean formula.
+        """Calculate MFCQI score using the weighted geometric mean formula.
 
         Args:
             codebase: Path to the codebase directory
@@ -146,7 +149,8 @@ class MFCQICalculator:
 
         # Calculate geometric mean
         return self._calculate_geometric_mean(
-            [evaluation.normalized_value for evaluation in evaluations]
+            [evaluation.normalized_value for evaluation in evaluations],
+            [final_metrics[evaluation.metric_name].get_weight() for evaluation in evaluations],
         )
 
     def _determine_applicable_metrics(self, codebase: Path) -> dict[str, Any]:
@@ -253,7 +257,8 @@ class MFCQICalculator:
 
         # Calculate overall MFCQI score
         results["mfcqi_score"] = self._calculate_geometric_mean(
-            [score for score in results.values() if isinstance(score, (int, float))]
+            [evaluation.normalized_value for evaluation in evaluations],
+            [applicable_metrics[evaluation.metric_name].get_weight() for evaluation in evaluations],
         )
 
         return results
@@ -374,7 +379,8 @@ class MFCQICalculator:
 
         # Calculate overall score
         mfcqi_score = self._calculate_geometric_mean(
-            [score for score in results.values() if isinstance(score, (int, float))]
+            [evaluation.normalized_value for evaluation in evaluations],
+            [applicable_metrics[evaluation.metric_name].get_weight() for evaluation in evaluations],
         )
 
         return {
@@ -430,33 +436,29 @@ class MFCQICalculator:
             logger.debug(f"Failed to collect complex functions: {e}")
             return []
 
-    def _calculate_geometric_mean(self, values: list[float]) -> float:
-        """Calculate geometric mean of values with zero handling.
+    def _calculate_geometric_mean(
+        self, values: list[float], weights: list[float] | None = None
+    ) -> float:
+        """Calculate the weighted geometric mean (product of v_i^w_i)^(1 / sum of w_i).
 
         Args:
             values: List of normalized metric values [0,1]
+            weights: Evidence-based weight of each value; equal weights if omitted
 
         Returns:
-            Geometric mean between 0.0 and 1.0
+            Weighted geometric mean between 0.0 and 1.0
         """
-        if not values:
+        if weights is None:
+            weights = [1.0] * len(values)
+        total_weight = sum(weights)
+        if not values or total_weight <= 0:
             return 0.0
 
         # Handle zeros by using a minimum threshold (e.g., 0.1)
         # This prevents any single zero metric from making the entire score zero
         min_threshold = 0.1
-        adjusted_values = [max(v, min_threshold) for v in values]
-
-        # Calculate geometric mean: (v1 * v2 * ... * vn)^(1/n)
-        try:
-            product = 1.0
-            for value in adjusted_values:
-                product *= value
-
-            geometric_mean: float = product ** (1.0 / len(values))
-
-            # Ensure result is in [0,1] range
-            return max(0.0, min(1.0, geometric_mean))
-
-        except (OverflowError, ZeroDivisionError, ValueError):
-            return 0.0
+        log_sum = sum(
+            weight * math.log(max(value, min_threshold))
+            for value, weight in zip(values, weights, strict=True)
+        )
+        return max(0.0, min(1.0, math.exp(log_sum / total_weight)))

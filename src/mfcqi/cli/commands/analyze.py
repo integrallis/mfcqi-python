@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 from rich.console import Console
 
+from mfcqi.architecture import analyze_architecture
 from mfcqi.calculator import MFCQICalculator
 from mfcqi.cli.commands.analyze_helpers import (
     calculate_metrics,
@@ -134,6 +135,9 @@ def analyze(
 
     # Prepare analysis result
     analysis_result = prepare_analysis_result(detailed_metrics)
+    architecture = analyze_architecture(*analysis_paths)
+    if architecture:
+        analysis_result["architecture"] = architecture.to_dict()
 
     # LLM Analysis
     if not should_skip_llm:

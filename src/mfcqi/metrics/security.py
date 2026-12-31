@@ -32,6 +32,7 @@ References:
 """
 
 import contextlib
+import glob
 import json
 import logging
 import subprocess
@@ -378,17 +379,24 @@ class SecurityMetric(Metric):
                 scan_path = codebase / "src" if (codebase / "src").exists() else codebase
 
                 # Add common excludes to speed up scanning
+                # Anchored below the scan root, so a project that itself lives under a
+                # directory named "build" or "tests" is still scanned.
+                scan_root = glob.escape(str(scan_path))
                 default_excludes = [
-                    "*/test/*",
-                    "*/tests/*",
-                    "*/.venv/*",
-                    "*/venv/*",
-                    "*/node_modules/*",
-                    "*/__pycache__/*",
-                    "*/build/*",
-                    "*/dist/*",
-                    "*/.git/*",
-                    "*/.tox/*",
+                    f"{scan_root}/{prefix}{directory}/*"
+                    for directory in (
+                        "test",
+                        "tests",
+                        ".venv",
+                        "venv",
+                        "node_modules",
+                        "__pycache__",
+                        "build",
+                        "dist",
+                        ".git",
+                        ".tox",
+                    )
+                    for prefix in ("", "*/")
                 ]
                 all_excludes = (
                     ",".join(excluded_paths + default_excludes)

@@ -493,6 +493,10 @@ Original research proposed single composite "Security Score (0.90)" but implemen
 
 **Definition**: Number of methods that can be executed in response to a message
 
+**Aggregation**: Average over all classes, each weighted by its own RFC (`Σ RFC² / Σ RFC`). The maximum
+judges a whole codebase by one class; a plain mean stays near 1.0 for almost any project because small
+classes outnumber large ones.
+
 **Evidence**:
 
 - Chidamber & Kemerer (1994): Original CK metric
@@ -511,7 +515,7 @@ Empirical recalibration (October 2025) revealed Python-specific considerations:
 - **Frameworks appropriately have high RFC**: Rich APIs with 50-100 methods are normal for frameworks (click, Django)
 - **Python ecosystem difference**: Libraries emphasize comprehensive APIs over minimal interfaces
 
-**Validation Results**:
+**Validation Results** (October 2025, when RFC was that of the largest class):
 
 - click (RFC=77): 0.187 → 0.534 with new normalization (+185%) ✅
 - requests (RFC=42): 0.449 → 0.807 (+80%) ✅
@@ -578,9 +582,9 @@ Weight reduced to 0.60 to reflect:
 
 #### 10. Method Hiding Factor - MHF (Weight: 0.55)
 
-**Definition**: Ratio of private/protected to total methods
+**Definition**: Share of private methods over all classes together (MOOD, Brito e Abreu & Carapuça 1994). Test cases are left out.
 
-**Common Target**: >0.8 (80% information hiding)
+**Target**: ≥8%, the lower end of the 8-25% range suggested for MHF. The score is 0.7 when nothing is hidden, because small well-designed classes often have only public methods, and rises linearly to 1.0 at the target. The 0.7 starting point is a judgement, not a published value.
 
 **Evidence**: Studies show correlation with defect prevention
 
@@ -610,8 +614,11 @@ Weight reduced to 0.55 to reflect:
 
 **Calculation** (LCOM4 variant):
 
-- Number of connected components in method-attribute graph
-- LCOM = 1: Perfect cohesion (all methods use all attributes)
+- Number of unrelated method groups: methods are related if they use a common attribute or one calls the other
+- A method that uses nothing from its class is a group of its own
+- Left out: protocol methods, static and class methods, test cases, and trivial methods (accessors, constants, stubs)
+- Classes with fewer than two remaining methods are not averaged in
+- LCOM = 1: Perfect cohesion
 - LCOM > 2: Poor cohesion (class should be split)
 
 **Evidence**:
@@ -644,10 +651,10 @@ Weight reduced to 0.50 to reflect:
 **Normalization**:
 
 ```python
-if lcom <= 1: score = 1.0  # Perfect cohesion
-elif lcom <= 2: score = 0.7  # Acceptable
-elif lcom <= 3: score = 0.4  # Poor
-else: score = 0.0  # Very poor, likely god class
+if lcom <= 1: score = 1.0
+elif lcom <= 3: score = 1.0 - (lcom - 1) / 2 * 0.3  # 1.0 to 0.7
+elif lcom <= 6: score = 0.7 - (lcom - 3) / 3 * 0.3  # 0.7 to 0.4
+else: score = max(0.0, 0.4 - (lcom - 6) / 6 * 0.4)
 ```
 
 #### 12. Coupling Between Objects - CBO (Weight: 0.65)

@@ -4,12 +4,12 @@ Based on CK metrics suite and research thresholds.
 """
 
 import ast
-from collections import defaultdict
 from pathlib import Path
 from typing import Any, Union, cast
 
 from mfcqi.core.file_utils import get_python_files
 from mfcqi.core.metric import Metric
+from mfcqi.metrics.class_members import MethodNode, is_dunder, methods_of
 
 
 class LackOfCohesionOfMethods(Metric):
@@ -45,97 +45,63 @@ class LackOfCohesionOfMethods(Metric):
         return sum(class_lcom_scores) / len(class_lcom_scores)
 
     def _analyze_file_cohesion(self, tree: ast.AST) -> list[float]:
-        """Analyze cohesion for all classes in a file."""
-        cohesion_scores = []
+        """Analyze cohesion for every class in a file that has methods to relate.
 
-        # Find all class definitions
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
-                lcom_score = self._calculate_class_lcom(node)
-                cohesion_scores.append(lcom_score)
-
-        return cohesion_scores
+        Classes with fewer than two such methods say nothing about cohesion. Averaging
+        them in would let a few small classes hide an incohesive one.
+        """
+        scores = [
+            self._calculate_class_lcom(node)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ClassDef)
+        ]
+        return [score for score in scores if score > 0]
 
     def _calculate_class_lcom(self, class_node: ast.ClassDef) -> float:
-        """Calculate LCOM for a single class using LCOM4 approach."""
-        # Get all methods and instance variables
-        methods = []
-        instance_vars = set()
+        """Calculate LCOM4: the number of unrelated groups of methods in a class.
 
-        # Find methods and collect instance variables they access
-        for node in class_node.body:
-            if isinstance(node, ast.FunctionDef) and not node.name.startswith("__"):
-                # Skip magic methods for cohesion calculation
-                method_vars = self._get_method_instance_vars(node)
-                methods.append((node.name, method_vars))
-                instance_vars.update(method_vars)
+        Methods are related if they use a common attribute or one calls the other. A
+        method that uses nothing from the class is a group of its own. Left out are
+        methods that cannot show cohesion either way: protocol methods, static and class
+        methods, test cases, and trivial ones (accessors, constants, stubs).
 
-        if len(methods) <= 1:
-            return 0.0  # Single method or no methods = perfect cohesion
+        Returns 0.0 if fewer than two methods remain.
+        """
+        used_by_method: dict[str, set[str]] = {}
+        used_by_trivial: dict[str, set[str]] = {}
+        for method in methods_of(class_node):
+            if is_dunder(method.name) or _is_static(method):
+                continue
+            used = self._get_method_instance_vars(method)
+            if _is_trivial(method):
+                used_by_trivial.setdefault(method.name, set()).update(used)
+            else:
+                # Same-named definitions (property getter and setter) are one member.
+                used_by_method.setdefault(method.name, set()).update(used)
 
-        # Calculate LCOM4: number of connected components
-        # Methods are connected if they share instance variables
-        method_connections = self._build_method_connections(methods)
-        connected_components = self._count_connected_components(method_connections)
+        if len(used_by_method) <= 1:
+            return 0.0
 
-        # LCOM4 = number of connected components
-        # 1 = perfect cohesion, >1 = lack of cohesion
-        return float(connected_components)
+        groups: list[set[str]] = []
+        for name, used in used_by_method.items():
+            # Its own name connects it to callers; an accessor stands for what it accesses.
+            group = {name} | used
+            for accessor in used & used_by_trivial.keys():
+                group |= used_by_trivial[accessor]
+            related = [other for other in groups if other & group]
+            groups = [other for other in groups if not other & group]
+            groups.append(group.union(*related))
+        return float(len(groups))
 
-    def _get_method_instance_vars(self, method_node: ast.FunctionDef) -> set[str]:
-        """Get instance variables accessed by a method."""
-        instance_vars = set()
-
-        for node in ast.walk(method_node):
-            if (
-                isinstance(node, ast.Attribute)
-                and isinstance(node.value, ast.Name)
-                and node.value.id == "self"
-            ):
-                # Look for self.variable_name patterns
-                instance_vars.add(node.attr)
-
-        return instance_vars
-
-    def _build_method_connections(self, methods: list[tuple[str, set[str]]]) -> dict[str, set[str]]:
-        """Build graph of method connections based on shared instance variables."""
-        connections = defaultdict(set)
-
-        for i, (method1, vars1) in enumerate(methods):
-            for j, (method2, vars2) in enumerate(methods):
-                if i != j and vars1 & vars2:  # Share at least one instance variable
-                    connections[method1].add(method2)
-                    connections[method2].add(method1)
-
-        return dict(connections)
-
-    def _count_connected_components(self, connections: dict[str, set[str]]) -> int:
-        """Count connected components in method connection graph."""
-        if not connections:
-            return 1  # No connections means one component
-
-        visited = set()
-        components = 0
-
-        def dfs(method: str) -> None:
-            """Depth-first search to explore connected component."""
-            if method in visited:
-                return
-            visited.add(method)
-            for connected_method in connections.get(method, set()):
-                dfs(connected_method)
-
-        # Count components
-        all_methods = set(connections.keys())
-        for neighbor_set in connections.values():
-            all_methods.update(neighbor_set)
-
-        for method in all_methods:
-            if method not in visited:
-                dfs(method)
-                components += 1
-
-        return max(1, components)
+    def _get_method_instance_vars(self, method_node: MethodNode) -> set[str]:
+        """Get the names of instance attributes and methods used by a method."""
+        return {
+            node.attr
+            for node in ast.walk(method_node)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "self"
+        }
 
     def normalize(self, value: Union[float, dict[str, Any]]) -> float:
         """Normalize LCOM to [0,1] range where lower LCOM is better.
@@ -176,3 +142,37 @@ class LackOfCohesionOfMethods(Metric):
     def get_name(self) -> str:
         """Return the name of this metric."""
         return "Lack of Cohesion of Methods"
+
+
+def _is_static(method: MethodNode) -> bool:
+    """Whether a method is a staticmethod or classmethod."""
+    return any(
+        isinstance(decorator, ast.Name) and decorator.id in {"staticmethod", "classmethod"}
+        for decorator in method.decorator_list
+    )
+
+
+def _is_trivial(method: MethodNode) -> bool:
+    """Whether a method is a stub, returns a constant, or only gets or sets a value."""
+    body = method.body[1:] if ast.get_docstring(method, clean=False) is not None else method.body
+    if not body:
+        return True
+    if len(body) > 1:
+        return False
+    statement = body[0]
+    if isinstance(statement, (ast.Pass, ast.Raise)):
+        return True
+    if isinstance(statement, (ast.Expr, ast.Return)):
+        return statement.value is None or _is_simple_value(statement.value)
+    if isinstance(statement, ast.Assign):
+        return _is_simple_value(statement.value)
+    return False
+
+
+def _is_simple_value(node: ast.expr) -> bool:
+    """Whether an expression is a constant, a name, or a plain attribute of self."""
+    if isinstance(node, ast.UnaryOp):
+        node = node.operand
+    if isinstance(node, ast.Attribute):
+        node = node.value
+    return isinstance(node, (ast.Constant, ast.Name))
