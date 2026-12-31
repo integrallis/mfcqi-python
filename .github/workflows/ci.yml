@@ -96,7 +96,7 @@ jobs:
         echo "Current MFCQI Score: $MFCQI_SCORE"
 
         # Check if score meets minimum threshold
-        THRESHOLD="0.75"
+        THRESHOLD="0.85"
         if command -v bc >/dev/null 2>&1; then
           if (( $(echo "$MFCQI_SCORE < $THRESHOLD" | bc -l) )); then
             echo "⚠️  Warning: MFCQI score ($MFCQI_SCORE) is below recommended threshold ($THRESHOLD)"
@@ -190,7 +190,7 @@ jobs:
         echo "security_issues=$SECURITY_ISSUES" >> $GITHUB_OUTPUT
 
         # Determine overall status (lowered coverage threshold to 80%)
-        if (( $(echo "$MFCQI_SCORE >= 0.75" | bc -l) )) && (( $(echo "$COVERAGE >= 80" | bc -l) )) && [ "$SECURITY_ISSUES" -eq 0 ]; then
+        if (( $(echo "$MFCQI_SCORE >= 0.85" | bc -l) )) && (( $(echo "$COVERAGE >= 80" | bc -l) )) && [ "$SECURITY_ISSUES" -eq 0 ]; then
           echo "status=passing" >> $GITHUB_OUTPUT
           echo "emoji=✅" >> $GITHUB_OUTPUT
         else
@@ -212,12 +212,12 @@ jobs:
 
           | Metric | Score | Status |
           |--------|-------|--------|
-          | **MFCQI Score** | ${mfcqiScore} | ${parseFloat(mfcqiScore) >= 0.75 ? '✅ Good' : '⚠️ Needs Work'} |
+          | **MFCQI Score** | ${mfcqiScore} | ${parseFloat(mfcqiScore) >= 0.85 ? '✅ Good' : '⚠️ Needs Work'} |
           | **Test Coverage** | ${coverage}% | ${parseFloat(coverage) >= 80 ? '✅ Good' : '⚠️ Needs Work'} |
           | **Security Issues** | ${securityIssues} | ${securityIssues === '0' ? '✅ Clean' : '⚠️ Issues Found'} |
 
           ### Quality Gates
-          - **MFCQI Score**: ${parseFloat(mfcqiScore) >= 0.75 ? '✅' : '❌'} Minimum 0.75 (Current: ${mfcqiScore})
+          - **MFCQI Score**: ${parseFloat(mfcqiScore) >= 0.85 ? '✅' : '❌'} Minimum 0.85 (Current: ${mfcqiScore})
           - **Test Coverage**: ${parseFloat(coverage) >= 80 ? '✅' : '❌'} Minimum 80% (Current: ${coverage}%)
           - **Security**: ${securityIssues === '0' ? '✅' : '❌'} Zero vulnerabilities (Current: ${securityIssues})
 
