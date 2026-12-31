@@ -12,8 +12,40 @@ NOTE: detect-secrets is an optional dependency. If not installed, this analyzer
 will gracefully degrade and return empty results.
 """
 
+import os
 from pathlib import Path
 from typing import Any
+
+# Generated output, installed dependencies, and version-control data: not the project's own code,
+# and full of hashes. Deliberately narrower than ``file_utils.EXCLUDED_DIRS``, because hidden files
+# such as ``.env`` and ``.github/`` are where real secrets turn up. Keep in step with
+# ``SKIPPED_DIRS`` in the Java edition.
+SKIPPED_DIRS = frozenset(
+    {
+        ".eggs",
+        ".git",
+        ".gradle",
+        ".hg",
+        ".hypothesis",
+        ".idea",
+        ".mypy_cache",
+        ".nox",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".svn",
+        ".tox",
+        ".venv",
+        "__pycache__",
+        "build",
+        "dist",
+        "htmlcov",
+        "node_modules",
+        "out",
+        "site-packages",
+        "target",
+        "venv",
+    }
+)
 
 
 class DetectSecretsAnalyzer:
@@ -119,7 +151,7 @@ class DetectSecretsAnalyzer:
 
     def scan_directory(self, directory: Path) -> dict[str, list[dict[str, Any]]]:
         """
-        Scan all files in a directory for secrets.
+        Scan all files in a directory for secrets, skipping ``SKIPPED_DIRS`` below it.
 
         Args:
             directory: Directory to scan
@@ -134,20 +166,17 @@ class DetectSecretsAnalyzer:
 
         results = {}
 
-        # Find all files (excluding common non-code files)
-        for file_path in directory.rglob("*"):
-            # Skip directories and common non-code files
-            if file_path.is_dir():
-                continue
+        for root, dirs, files in os.walk(directory):
+            dirs[:] = [name for name in dirs if name not in SKIPPED_DIRS]
+            for name in files:
+                file_path = Path(root) / name
 
-            # Skip binary and non-text files
-            if file_path.suffix in [".pyc", ".so", ".dll", ".exe", ".bin"]:
-                continue
+                # Skip binary and non-text files
+                if file_path.suffix in [".pyc", ".so", ".dll", ".exe", ".bin"]:
+                    continue
 
-            # Scan the file
-            file_secrets = self.scan_file(file_path)
-
-            if file_secrets:
-                results[str(file_path)] = file_secrets
+                file_secrets = self.scan_file(file_path)
+                if file_secrets:
+                    results[str(file_path)] = file_secrets
 
         return results

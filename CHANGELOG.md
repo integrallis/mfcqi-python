@@ -29,6 +29,9 @@ All notable changes to this project will be documented in this file.
 - RFC counts `async` methods
 - Scores no longer depend on parent directory names: a project under `build/` scored 0.0, one under
   `test*/` skipped cognitive complexity, and `test_*/` disabled secret detection
+- Secret detection skips `.venv`, build output, `.git` and IDE files. `analyze .` on a project with a
+  virtual environment took minutes and could report other packages' strings as secrets. Hidden files
+  such as `.env` are still scanned
 
 ## [0.0.6] - 2026-07-01
 
