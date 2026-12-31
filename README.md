@@ -243,6 +243,18 @@ mfcqi-py models pull llama3.2
 - Falls back to local models if available
 - Clear messaging about available features
 
+### Incomplete Analyses
+
+A score never silently leaves something out:
+
+- **Files that cannot be parsed** are listed in every report format, with line and reason. JSON has
+  them under `source_files`, SARIF under `toolExecutionNotifications`. The score covers the
+  remaining files; if none can be parsed it is 0.0. Files are parsed with the syntax of the Python
+  version that runs MFCQI.
+- **Dependency Security** is reported as not measured, and left out of the score, if `pip-audit`
+  fails, for example offline. Vulnerabilities found in other dependency files still count. A quality
+  gate on a metric that was not measured fails.
+
 ## Metrics Analyzed
 
 ### Core Metrics

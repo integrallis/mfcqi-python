@@ -40,7 +40,8 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from mfcqi.analysis.tools.pip_audit_analyzer import PipAuditAnalyzer
-from mfcqi.core.metric import Metric
+from mfcqi.core.file_utils import EXCLUDED_DIRS
+from mfcqi.core.metric import Metric, MetricUnavailableError
 
 
 class DependencySecurityMetric(Metric):
@@ -70,7 +71,7 @@ class DependencySecurityMetric(Metric):
             scan_timeout: Maximum seconds to wait for each dependency file scan.
         """
         self.scan_timeout = scan_timeout
-        self._scan_cache: dict[tuple[tuple[str, int], ...], tuple[float, list[dict[str, str]]]] = {}
+        self._scan_cache: dict[tuple[tuple[str, int], ...], float] = {}
         self.last_scan_errors: list[dict[str, str]] = []
 
     def extract(self, codebase: Path) -> float:
@@ -85,6 +86,10 @@ class DependencySecurityMetric(Metric):
 
         Returns:
             Weighted vulnerability count (0.0 = no vulnerabilities)
+
+        Raises:
+            MetricUnavailableError: If a scan failed and nothing was found elsewhere, because
+                an unfinished scan is no evidence that the dependencies are safe.
         """
         analyzer = PipAuditAnalyzer()
         self.last_scan_errors = []
@@ -106,18 +111,25 @@ class DependencySecurityMetric(Metric):
         # Pipfile (future support - analyzer will skip gracefully)
         dependency_files.extend(codebase.glob("**/Pipfile"))
 
+        # Installed packages and build output declare dependencies too, but not this project's
+        dependency_files = [
+            file
+            for file in dependency_files
+            if not EXCLUDED_DIRS.intersection(file.relative_to(codebase).parts[:-1])
+        ]
+
         if not dependency_files:
             return 0.0  # No dependencies to scan
 
         cache_key = self._dependency_cache_key(dependency_files)
         if cache_key in self._scan_cache:
-            cached_score, cached_errors = self._scan_cache[cache_key]
-            self.last_scan_errors = list(cached_errors)
-            return cached_score
+            return self._scan_cache[cache_key]
 
         # Scan ALL dependency files using intelligent dispatcher
+        # Formats we cannot read only matter when no other file described the dependencies
+        readable = [file for file in dependency_files if self._is_supported(file)]
         weighted_vuln_count = 0.0
-        for dep_file in dependency_files:
+        for dep_file in readable or dependency_files:
             vulns = self._scan_dependency_file(analyzer, dep_file)
 
             # For initial implementation, assign uniform weight per vulnerability
@@ -125,8 +137,22 @@ class DependencySecurityMetric(Metric):
             for _vuln in vulns:
                 weighted_vuln_count += 2.0  # MEDIUM severity weight
 
-        self._scan_cache[cache_key] = (weighted_vuln_count, list(self.last_scan_errors))
+        if self.last_scan_errors:
+            if weighted_vuln_count == 0.0:
+                first = self.last_scan_errors[0]
+                raise MetricUnavailableError(
+                    f"dependency scan failed for {len(self.last_scan_errors)} file(s); "
+                    f"{first['file']}: {first['error']}"
+                )
+            return weighted_vuln_count  # Known vulnerabilities count; failures are retried
+
+        self._scan_cache[cache_key] = weighted_vuln_count
         return weighted_vuln_count
+
+    @staticmethod
+    def _is_supported(dep_file: Path) -> bool:
+        """Whether pip-audit can read this file format."""
+        return dep_file.suffix in {".txt", ".toml"}
 
     def _dependency_cache_key(self, dependency_files: list[Path]) -> tuple[tuple[str, int], ...]:
         """Build a cache key from dependency file paths and modification times."""

@@ -25,8 +25,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from mfcqi.core.file_utils import get_python_files
+from mfcqi.core.metric import MetricUnavailableError
 from mfcqi.core.paradigm_detector import ParadigmDetector
+from mfcqi.core.source_coverage import SourceCoverage, measure_source_coverage
 from mfcqi.metrics.code_smell import CodeSmellDensity
 from mfcqi.metrics.cognitive import CognitiveComplexity
 from mfcqi.metrics.cohesion import LackOfCohesionOfMethods
@@ -57,6 +58,13 @@ class _MetricEvaluation:
     raw_value: Any
     normalized_value: float
     error: str | None = None
+    status: str = "ok"
+    warnings: tuple[str, ...] = ()
+
+    @property
+    def scored(self) -> bool:
+        """Whether this result belongs in the score; an unavailable metric has no value."""
+        return self.status != "unavailable"
 
 
 class MFCQICalculator:
@@ -121,6 +129,7 @@ class MFCQICalculator:
         self._cached_metrics: dict[str, Any] | None = None
         self._cached_codebase: Path | None = None
         self.last_metric_statuses: dict[str, dict[str, Any]] = {}
+        self.last_source_coverage = SourceCoverage()
 
     def calculate(self, codebase: Path) -> float:
         """Calculate MFCQI score using the weighted geometric mean formula.
@@ -133,11 +142,12 @@ class MFCQICalculator:
         """
         if not codebase.exists() or (not codebase.is_dir() and not codebase.is_file()):
             self.last_metric_statuses = {}
+            self.last_source_coverage = SourceCoverage()
             return 0.0
 
         # Check if codebase has any Python files (excluding .venv, etc.)
-        py_files = get_python_files(codebase)
-        if not py_files:
+        self.last_source_coverage = measure_source_coverage(codebase)
+        if self.last_source_coverage.parsed == 0:
             self.last_metric_statuses = {}
             return 0.0
 
@@ -148,9 +158,19 @@ class MFCQICalculator:
         self._record_evaluations(evaluations)
 
         # Calculate geometric mean
+        return self._overall_score(evaluations, final_metrics)
+
+    def _overall_score(
+        self, evaluations: list[_MetricEvaluation], metrics: dict[str, Any]
+    ) -> float:
+        """Combine every measured metric; without a single parsed file there is nothing to score."""
+        coverage = self.last_source_coverage
+        if coverage.discovered and not coverage.parsed:
+            return 0.0
+        scored = [evaluation for evaluation in evaluations if evaluation.scored]
         return self._calculate_geometric_mean(
-            [evaluation.normalized_value for evaluation in evaluations],
-            [final_metrics[evaluation.metric_name].get_weight() for evaluation in evaluations],
+            [evaluation.normalized_value for evaluation in scored],
+            [metrics[evaluation.metric_name].get_weight() for evaluation in scored],
         )
 
     def _determine_applicable_metrics(self, codebase: Path) -> dict[str, Any]:
@@ -235,6 +255,8 @@ class MFCQICalculator:
         results: dict[str, float] = {}
 
         if not codebase.exists() or (not codebase.is_dir() and not codebase.is_file()):
+            self.last_metric_statuses = {}
+            self.last_source_coverage = SourceCoverage()
             # Return zeros for included metrics
             for metric_name in self.metrics:
                 results[metric_name] = 0.0
@@ -244,10 +266,12 @@ class MFCQICalculator:
         # Determine applicable metrics (same logic as calculate method)
         applicable_metrics = self._determine_applicable_metrics(codebase)
 
+        self.last_source_coverage = measure_source_coverage(codebase)
         evaluations = self._evaluate_metrics(codebase, applicable_metrics)
         self._record_evaluations(evaluations)
         for evaluation in evaluations:
-            results[evaluation.metric_name] = evaluation.normalized_value
+            if evaluation.scored:
+                results[evaluation.metric_name] = evaluation.normalized_value
             if evaluation.error is not None:
                 logger.warning(
                     "Failed to calculate metric %s: %s",
@@ -256,10 +280,7 @@ class MFCQICalculator:
                 )
 
         # Calculate overall MFCQI score
-        results["mfcqi_score"] = self._calculate_geometric_mean(
-            [evaluation.normalized_value for evaluation in evaluations],
-            [applicable_metrics[evaluation.metric_name].get_weight() for evaluation in evaluations],
-        )
+        results["mfcqi_score"] = self._overall_score(evaluations, applicable_metrics)
 
         return results
 
@@ -270,12 +291,14 @@ class MFCQICalculator:
         raw_value: Any,
         normalized_value: float,
         error: str | None = None,
+        warnings: tuple[str, ...] = (),
     ) -> None:
         """Record structured status for the most recent metric calculation."""
-        metric_status: dict[str, Any] = {
-            "status": status,
-            "normalized_value": normalized_value,
-        }
+        metric_status: dict[str, Any] = {"status": status}
+        if status != "unavailable":
+            metric_status["normalized_value"] = normalized_value
+        if warnings:
+            metric_status["warnings"] = list(warnings)
         if raw_value is not None:
             metric_status["raw_value"] = raw_value
         if error is not None:
@@ -309,21 +332,27 @@ class MFCQICalculator:
             raw_value = metric.extract(codebase)
             normalized_value = metric.normalize(raw_value)
             bounded_value = max(0.0, min(1.0, normalized_value))
-            return _MetricEvaluation(metric_name, raw_value, bounded_value)
+            warnings = tuple(
+                f"{error['file']}: {error['error']}"
+                for error in getattr(metric, "last_scan_errors", ())
+            )
+            return _MetricEvaluation(metric_name, raw_value, bounded_value, warnings=warnings)
+        except MetricUnavailableError as exc:
+            return _MetricEvaluation(metric_name, None, 0.0, str(exc), "unavailable")
         except Exception as exc:
-            return _MetricEvaluation(metric_name, None, 0.0, str(exc))
+            return _MetricEvaluation(metric_name, None, 0.0, str(exc), "failed")
 
     def _record_evaluations(self, evaluations: list[_MetricEvaluation]) -> None:
         """Record worker results in deterministic metric registration order."""
         self.last_metric_statuses = {}
         for evaluation in evaluations:
-            status = "failed" if evaluation.error is not None else "ok"
             self._record_metric_status(
                 evaluation.metric_name,
-                status,
+                evaluation.status,
                 evaluation.raw_value,
                 evaluation.normalized_value,
                 evaluation.error,
+                evaluation.warnings,
             )
 
     def get_detailed_metrics_with_tool_outputs(self, codebase: Path) -> dict[str, Any]:
@@ -347,16 +376,18 @@ class MFCQICalculator:
         # Determine applicable metrics
         applicable_metrics = self._determine_applicable_metrics(codebase)
 
+        self.last_source_coverage = measure_source_coverage(codebase)
         evaluations = self._evaluate_metrics(codebase, applicable_metrics)
         self._record_evaluations(evaluations)
         for evaluation in evaluations:
             metric_name = evaluation.metric_name
             metric = applicable_metrics[metric_name]
-            results[metric_name] = evaluation.normalized_value
+            if evaluation.scored:
+                results[metric_name] = evaluation.normalized_value
 
             if evaluation.error is not None:
                 logger.debug(
-                    "Metric '%s' extraction failed: %s. Using 0.0",
+                    "Metric '%s' extraction failed: %s",
                     metric_name,
                     evaluation.error,
                 )
@@ -378,16 +409,14 @@ class MFCQICalculator:
                     tool_outputs["complex_functions"] = self._get_complex_functions(codebase)
 
         # Calculate overall score
-        mfcqi_score = self._calculate_geometric_mean(
-            [evaluation.normalized_value for evaluation in evaluations],
-            [applicable_metrics[evaluation.metric_name].get_weight() for evaluation in evaluations],
-        )
+        mfcqi_score = self._overall_score(evaluations, applicable_metrics)
 
         return {
             "mfcqi_score": mfcqi_score,
             "metrics": results,
             "tool_outputs": tool_outputs,
             "metric_statuses": self.last_metric_statuses,
+            "source_files": self.last_source_coverage.to_dict(),
         }
 
     def _get_complex_functions(self, codebase: Path, limit: int = 10) -> list[dict[str, Any]]:

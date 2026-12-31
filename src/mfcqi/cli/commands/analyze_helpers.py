@@ -16,6 +16,7 @@ from mfcqi.cli.utils.output import (
     format_json_output,
     format_sarif_output,
 )
+from mfcqi.core.source_coverage import SourceCoverage
 
 console = Console()
 
@@ -58,11 +59,13 @@ def calculate_metrics(
             detailed_metrics = detailed_data.get("metrics", {})
             detailed_metrics["mfcqi_score"] = detailed_data.get("mfcqi_score", 0.0)
             detailed_metrics["_metric_statuses"] = detailed_data.get("metric_statuses", {})
+            detailed_metrics["_source_files"] = detailed_data.get("source_files", {})
             tool_outputs = detailed_data.get("tool_outputs", {})
         else:
             progress.update(task, description="📊 Calculating metrics...")
             detailed_metrics = dict(calculator.get_detailed_metrics(paths[0]))
             detailed_metrics["_metric_statuses"] = getattr(calculator, "last_metric_statuses", {})
+            detailed_metrics["_source_files"] = calculator.last_source_coverage.to_dict()
             tool_outputs = {}
 
         elapsed = time.time() - start_time
@@ -85,6 +88,7 @@ def _calculate_metrics_for_multiple_paths(
     """Calculate metrics for multiple paths and average shared numeric results."""
     metric_sets: list[dict[str, Any]] = []
     merged_tool_outputs: dict[str, Any] = {}
+    coverage = SourceCoverage()
 
     for current_path in paths:
         if need_tool_outputs:
@@ -97,9 +101,11 @@ def _calculate_metrics_for_multiple_paths(
             metrics = dict(calculator.get_detailed_metrics(current_path))
             metrics["_metric_statuses"] = getattr(calculator, "last_metric_statuses", {})
         metric_sets.append(metrics)
+        coverage = coverage.merge(calculator.last_source_coverage)
 
     averaged_metrics = _average_metric_sets(metric_sets)
     averaged_metrics["_metric_statuses"] = _merge_metric_statuses(metric_sets)
+    averaged_metrics["_source_files"] = coverage.to_dict()
     return averaged_metrics, merged_tool_outputs
 
 
@@ -202,6 +208,7 @@ def prepare_analysis_result(detailed_metrics: dict[str, Any]) -> dict[str, Any]:
             if k != "mfcqi_score" and not k.startswith("_")
         },
         "metric_statuses": detailed_metrics.get("_metric_statuses", {}),
+        "source_files": detailed_metrics.get("_source_files", {}),
         "diagnostics": [],
         "recommendations": [],
         "model_used": "metrics-only",

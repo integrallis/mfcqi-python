@@ -2,7 +2,9 @@
 Beautiful output formatting with Rich animations.
 """
 
+from html import escape
 from typing import Any, Union
+from urllib.parse import quote
 
 from rich.console import Console, Group
 from rich.panel import Panel
@@ -11,6 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from mfcqi import __version__
+from mfcqi.quality_gates import unavailable_metrics
 
 console = Console()
 
@@ -38,6 +41,7 @@ def format_json_output(analysis_result: dict[str, Any]) -> dict[str, Any]:
         "recommendations": analysis_result.get("recommendations", []),
         "model_used": analysis_result.get("model_used", "metrics-only"),
         "metric_statuses": analysis_result.get("metric_statuses", {}),
+        "source_files": analysis_result.get("source_files", {}),
         "architecture": analysis_result.get("architecture"),
         "diagnostics_count": len(analysis_result.get("diagnostics", [])),
         "timestamp": analysis_result.get("timestamp"),
@@ -67,11 +71,62 @@ def format_sarif_output(analysis_result: dict[str, Any]) -> dict[str, Any]:
                     }
                 },
                 "results": _create_sarif_results(mfcqi_score, metric_scores, recommendations),
+                "invocations": [
+                    {
+                        "executionSuccessful": True,
+                        "toolExecutionNotifications": _create_sarif_notifications(analysis_result),
+                    }
+                ],
             }
         ],
     }
 
     return sarif
+
+
+def _create_sarif_notifications(analysis_result: dict[str, Any]) -> list[dict[str, Any]]:
+    """Report unparsed files and unmeasured metrics as SARIF tool notifications."""
+    notifications: list[dict[str, Any]] = []
+    for failure in analysis_result.get("source_files", {}).get("failed", []):
+        location: dict[str, Any] = {
+            "artifactLocation": {"uri": quote(failure["file"].replace("\\", "/"))}
+        }
+        if failure["line"]:
+            location["region"] = {"startLine": failure["line"]}
+        notifications.append(
+            {
+                "level": "warning",
+                "message": {"text": f"Not in the score, could not be parsed: {failure['reason']}"},
+                "locations": [{"physicalLocation": location}],
+            }
+        )
+    for name, reason in unavailable_metrics(analysis_result.get("metric_statuses", {})).items():
+        text = f"{_get_metric_display_name(name)} was not measured: {reason}"
+        notifications.append({"level": "warning", "message": {"text": text}})
+    return notifications
+
+
+def incomplete_lines(analysis_result: dict[str, Any], max_files: int = 5) -> list[str]:
+    """Describe what is missing from the score in plain text; empty for a full analysis."""
+    source_files = analysis_result.get("source_files", {})
+    failed = source_files.get("failed", [])
+    lines = []
+    if failed:
+        lines.append(
+            f"Incomplete: {len(failed)} of {source_files['discovered']} files could not be parsed "
+            "and are not in the score"
+        )
+        for failure in failed[:max_files]:
+            line = f":{failure['line']}" if failure["line"] else ""
+            lines.append(f"  {failure['file']}{line}: {failure['reason']}")
+        if len(failed) > max_files:
+            lines.append(f"  (+{len(failed) - max_files} more)")
+    for name, reason in unavailable_metrics(analysis_result.get("metric_statuses", {})).items():
+        lines.append(
+            f"Incomplete: {_get_metric_display_name(name)} was not measured and is not in the "
+            f"score: {reason}"
+        )
+    return lines
 
 
 def _create_sarif_rules(metric_scores: dict[str, Any]) -> list[dict[str, Any]]:
@@ -242,6 +297,8 @@ def _format_terminal_output(analysis_result: dict[str, Any]) -> Panel:
 
     # Add MFCQI score display
     _add_score_display(analysis_result, elements)
+
+    elements.extend(Text(line, style="yellow") for line in incomplete_lines(analysis_result))
 
     # Add metrics breakdown
     _add_metrics_breakdown(analysis_result, elements)
@@ -420,9 +477,11 @@ def _format_markdown_output(analysis_result: dict[str, Any]) -> str:
         "",
         f"**Overall Score:** {mfcqi_score:.2f}/1.0 {_get_score_emoji(mfcqi_score)}",
         "",
-        "## Metrics Breakdown",
-        "",
     ]
+    incomplete = incomplete_lines(analysis_result)
+    if incomplete:
+        lines.extend(["```", *incomplete, "```", ""])
+    lines.extend(["## Metrics Breakdown", ""])
 
     # Add metrics table
     metrics = analysis_result.get("metric_scores", {})
@@ -471,9 +530,10 @@ def _format_html_output(analysis_result: dict[str, Any]) -> str:
     <body>
         <h1>🔍 MFCQI Analysis Report</h1>
         <div class="score">Overall Score: {mfcqi_score:.2f}/1.0 {_get_score_emoji(mfcqi_score)}</div>
-
-        <h2>📊 Metrics</h2>
     """
+    for line in incomplete_lines(analysis_result):
+        html += f'<div class="incomplete">{escape(line)}</div>'
+    html += "<h2>📊 Metrics</h2>"
 
     # Add metrics
     metrics = analysis_result.get("metric_scores", {})
@@ -625,20 +685,21 @@ def format_quality_gate_output(gate_result: Any, analysis_result: dict[str, Any]
         for metric_result in gate_result.metric_results:
             metric_name = _get_metric_display_name(metric_result["metric"])
             actual = metric_result["actual"]
+            shown = "not measured" if actual is None else f"{actual:.2f}"
             threshold = metric_result["threshold"]
             passed = metric_result["passed"]
 
             if passed:
                 lines.append(
                     Text(
-                        f"  ✅ {metric_name}: {actual:.2f} (threshold: {threshold:.2f})",
+                        f"  ✅ {metric_name}: {shown} (threshold: {threshold:.2f})",
                         style="green",
                     )
                 )
             else:
                 lines.append(
                     Text(
-                        f"  ❌ {metric_name}: {actual:.2f} (threshold: {threshold:.2f})",
+                        f"  ❌ {metric_name}: {shown} (threshold: {threshold:.2f})",
                         style="red",
                     )
                 )
