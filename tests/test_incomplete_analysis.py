@@ -7,6 +7,7 @@ from click.testing import CliRunner
 
 from mfcqi.calculator import MFCQICalculator
 from mfcqi.cli.main import cli
+from mfcqi.cli.utils.output import incomplete_lines
 from mfcqi.core.metric import MetricUnavailableError
 from mfcqi.core.source_coverage import measure_source_coverage
 from mfcqi.metrics.dependency_security import DependencySecurityMetric
@@ -127,3 +128,15 @@ def test_gate_on_an_unmeasured_metric_fails(offline, tmp_path, section):
 
     gates.write_text("quality_gates:\n  metrics:\n    documentation_coverage: 0.1\n")
     assert _run("quality-gate", tmp_path).exit_code == 0
+
+
+def test_badge_warns_without_touching_the_badge(offline, partial):
+    result = _run("badge", partial, "--format", "json")
+    assert json.loads(result.stdout)["label"] == "MFCQI"
+    assert "Incomplete: 1 of 2 files" in result.stderr
+    assert "Dependency Security was not measured" in result.stderr
+
+
+def test_partly_failed_scan_is_reported():
+    result = {"metric_statuses": {"dependency_security": {"status": "ok", "warnings": ["a: down"]}}}
+    assert incomplete_lines(result) == ["Incomplete: Dependency Security: a: down"]

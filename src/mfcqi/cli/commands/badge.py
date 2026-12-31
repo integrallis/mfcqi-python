@@ -8,6 +8,7 @@ from rich.console import Console
 
 from mfcqi.calculator import MFCQICalculator
 from mfcqi.cli.commands.badge_templates import MARKDOWN_TEMPLATE
+from mfcqi.cli.utils.output import incomplete_lines
 
 console = Console()
 
@@ -55,6 +56,15 @@ def badge(
     with console.status("[bold cyan]Calculating MFCQI score..."):
         calculator = MFCQICalculator()
         score = calculator.calculate(path)  # Returns float directly
+
+    # Not on stdout, which carries the badge itself
+    for line in incomplete_lines(
+        {
+            "metric_statuses": calculator.last_metric_statuses,
+            "source_files": calculator.last_source_coverage.to_dict(),
+        }
+    ):
+        click.echo(line, err=True)
 
     # Determine color based on score
     if score >= 0.80:
