@@ -103,6 +103,10 @@ def _create_sarif_notifications(analysis_result: dict[str, Any]) -> list[dict[st
     for name, reason in unavailable_metrics(analysis_result.get("metric_statuses", {})).items():
         text = f"{_get_metric_display_name(name)} was not measured: {reason}"
         notifications.append({"level": "warning", "message": {"text": text}})
+    notifications.extend(
+        {"level": "warning", "message": {"text": warning}}
+        for warning in _metric_warnings(analysis_result)
+    )
     return notifications
 
 
@@ -126,7 +130,17 @@ def incomplete_lines(analysis_result: dict[str, Any], max_files: int = 5) -> lis
             f"Incomplete: {_get_metric_display_name(name)} was not measured and is not in the "
             f"score: {reason}"
         )
+    lines.extend(f"Incomplete: {warning}" for warning in _metric_warnings(analysis_result))
     return lines
+
+
+def _metric_warnings(analysis_result: dict[str, Any]) -> list[str]:
+    """Problems that left a metric measured only in part."""
+    return [
+        f"{_get_metric_display_name(name)}: {warning}"
+        for name, status in analysis_result.get("metric_statuses", {}).items()
+        for warning in status.get("warnings", [])
+    ]
 
 
 def _create_sarif_rules(metric_scores: dict[str, Any]) -> list[dict[str, Any]]:

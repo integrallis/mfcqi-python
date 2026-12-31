@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - Dependency Security ignores dependency files in virtual environments and build output.
+- Reports warn when a dependency scan failed in part.
+- The `badge` command warns about incomplete analyses.
 
 ## [0.0.7] - 2026-12-31
 
