@@ -136,7 +136,9 @@ class CognitiveComplexity(Metric):
         for py_file in py_files:
             # Additional test file filtering (skip files in test directories, not files named test.py)
             # Check if file is inside a directory that starts with "test"
-            dir_parts = py_file.parent.parts  # Get directory parts, excluding filename
+            # Only directories below the analyzed root count, not where the project lives
+            relative = py_file.relative_to(codebase) if codebase.is_dir() else Path(py_file.name)
+            dir_parts = relative.parent.parts
             if any(part.startswith("test") for part in dir_parts):
                 continue
 

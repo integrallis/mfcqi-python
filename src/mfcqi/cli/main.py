@@ -12,6 +12,7 @@ from mfcqi.cli.commands.analyze import analyze
 from mfcqi.cli.commands.badge import badge
 from mfcqi.cli.commands.config import config
 from mfcqi.cli.commands.models import models
+from mfcqi.cli.commands.quality_gate import quality_gate
 
 # Suppress unhelpful warnings from dependencies
 warnings.filterwarnings("ignore", category=SyntaxWarning, module="<unknown>")
@@ -33,6 +34,7 @@ cli.add_command(analyze)
 cli.add_command(badge)
 cli.add_command(config)
 cli.add_command(models)
+cli.add_command(quality_gate)
 
 
 def main() -> None:

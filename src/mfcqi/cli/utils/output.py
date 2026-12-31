@@ -38,6 +38,7 @@ def format_json_output(analysis_result: dict[str, Any]) -> dict[str, Any]:
         "recommendations": analysis_result.get("recommendations", []),
         "model_used": analysis_result.get("model_used", "metrics-only"),
         "metric_statuses": analysis_result.get("metric_statuses", {}),
+        "architecture": analysis_result.get("architecture"),
         "diagnostics_count": len(analysis_result.get("diagnostics", [])),
         "timestamp": analysis_result.get("timestamp"),
         "version": __version__,
@@ -245,6 +246,9 @@ def _format_terminal_output(analysis_result: dict[str, Any]) -> Panel:
     # Add metrics breakdown
     _add_metrics_breakdown(analysis_result, elements)
 
+    # Add dependency structure (informational)
+    elements.extend(Text(line) for line in _architecture_lines(analysis_result))
+
     # Add recommendations or metrics-only message
     _add_recommendations_section(analysis_result, elements)
 
@@ -295,6 +299,25 @@ def _add_metric_row(table: Table, metric_name: str, score: Any) -> None:
     score_str = f"{score:.2f}" if isinstance(score, (int, float)) else str(score)
     rating = _get_metric_rating(score) if isinstance(score, (int, float)) else "N/A"
     table.add_row(display_name, score_str, rating)
+
+
+def _architecture_lines(analysis_result: dict[str, Any], max_cycles: int = 3) -> list[str]:
+    """Describe dependency structure in plain text, listing the largest cycles."""
+    architecture = analysis_result.get("architecture")
+    if not architecture:
+        return []
+    lines = ["", "Architecture (informational, not part of the score):"]
+    for level in ("modules", "packages"):
+        graph = architecture[level]
+        cycles = graph["cycles"]
+        lines.append(
+            f"  {level.capitalize()}: {graph['count']}, dependency cycles: {len(cycles)}, "
+            f"propagation cost: {graph['propagation_cost']:.0%}"
+        )
+        for cycle in cycles[:max_cycles]:
+            more = f" (+{len(cycle) - 5} more)" if len(cycle) > 5 else ""
+            lines.append(f"    cycle of {len(cycle)}: {', '.join(cycle[:5])}{more}")
+    return lines
 
 
 def _add_recommendations_section(

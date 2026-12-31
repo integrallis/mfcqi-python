@@ -8,6 +8,7 @@ that can potentially be executed in response to a message.
 """
 
 import ast
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Union, cast
 
@@ -15,100 +16,68 @@ from mfcqi.core.file_utils import get_python_files
 from mfcqi.core.metric import Metric
 
 
-class RFCVisitor(ast.NodeVisitor):
-    """AST visitor to calculate RFC for each class."""
+def _nodes_outside_nested_classes(node: ast.AST) -> Iterator[ast.AST]:
+    """Yield the descendants of a node, leaving nested classes to be measured themselves."""
+    for child in ast.iter_child_nodes(node):
+        if not isinstance(child, ast.ClassDef):
+            yield child
+            yield from _nodes_outside_nested_classes(child)
 
-    def __init__(self) -> None:
-        self.classes: dict[str, int] = {}  # class_name -> RFC value
-        self.current_class: str | None = None
-        self.current_class_methods: set[str] = set()
-        self.current_class_calls: set[str] = set()
 
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        """Visit a class definition and calculate its RFC."""
-        old_class = self.current_class
-        old_methods = self.current_class_methods
-        old_calls = self.current_class_calls
+def _class_rfc(class_node: ast.ClassDef) -> int:
+    """Count a class's own methods plus the distinct method names it calls on objects."""
+    methods = {
+        node.name
+        for node in class_node.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    calls = {
+        node.func.attr
+        for node in _nodes_outside_nested_classes(class_node)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+    return len(methods) + len(calls)
 
-        self.current_class = node.name
-        self.current_class_methods = set()
-        self.current_class_calls = set()
 
-        # Visit all child nodes
-        self.generic_visit(node)
+def _class_rfcs(code: str) -> list[int]:
+    """Return the RFC of every class in a source string."""
+    return [
+        _class_rfc(node) for node in ast.walk(ast.parse(code)) if isinstance(node, ast.ClassDef)
+    ]
 
-        # Calculate RFC for this class
-        local_methods = len(self.current_class_methods)
-        remote_calls = len(self.current_class_calls)
-        rfc_value = local_methods + remote_calls
 
-        self.classes[self.current_class] = rfc_value
+def _size_weighted_mean(values: list[int]) -> float:
+    """Average RFC with each class weighted by its own RFC.
 
-        # Restore previous context
-        self.current_class = old_class
-        self.current_class_methods = old_methods
-        self.current_class_calls = old_calls
-
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        """Visit a function definition within a class."""
-        if self.current_class is not None:
-            # This is a method within a class
-            self.current_class_methods.add(node.name)
-
-        # Visit the function body to find method calls
-        self.generic_visit(node)
-
-    def visit_Call(self, node: ast.Call) -> None:
-        """Visit a method call to count remote calls."""
-        if self.current_class is not None and hasattr(node.func, "attr"):
-            # This is a call like obj.method()
-            self.current_class_calls.add(node.func.attr)
-
-        self.generic_visit(node)
-
-    def get_max_rfc(self) -> int:
-        """Return the maximum RFC value among all classes."""
-        if not self.classes:
-            return 0
-        return int(max(self.classes.values()))
+    The maximum judges a whole codebase by one class. A plain mean lets many tiny classes
+    hide a god class. Weighting by size avoids both.
+    """
+    total = sum(values)
+    return sum(value * value for value in values) / total if total else 0.0
 
 
 class RFCMetric(Metric):
     """Response for Class (RFC) metric."""
 
     def extract(self, codebase: Path) -> float:
-        """Extract RFC value from codebase.
-
-        Returns the maximum RFC value among all classes in the codebase.
-        """
+        """Return the size-weighted average RFC of all classes in the codebase."""
         if not codebase.exists() or not codebase.is_dir():
             return 0.0
 
-        max_rfc = 0.0
-        py_files = get_python_files(codebase)
-
-        for py_file in py_files:
+        values: list[int] = []
+        for py_file in get_python_files(codebase):
             try:
-                content = py_file.read_text(encoding="utf-8")
-                rfc_value = self.extract_from_string(content)
-                max_rfc = max(max_rfc, rfc_value)
+                values.extend(_class_rfcs(py_file.read_text(encoding="utf-8")))
             except (OSError, UnicodeDecodeError, SyntaxError):
                 continue
+        return _size_weighted_mean(values)
 
-        return float(max_rfc)
-
-    def extract_from_string(self, code: str) -> int:
-        """Extract RFC value from code string.
-
-        RFC = Number of local methods + Number of remote methods called
-        """
+    def extract_from_string(self, code: str) -> float:
+        """Return the size-weighted average RFC of all classes in a source string."""
         try:
-            tree = ast.parse(code)
-            visitor = RFCVisitor()
-            visitor.visit(tree)
-            return visitor.get_max_rfc()
+            return _size_weighted_mean(_class_rfcs(code))
         except SyntaxError:
-            return 0
+            return 0.0
 
     def normalize(self, value: Union[float, dict[str, Any]]) -> float:
         """Normalize RFC value to [0,1] range where lower RFC is better.
@@ -134,7 +103,7 @@ class RFCMetric(Metric):
         - RFC 100-120: Poor (god object territory) → 0.35 to 0.0
         - RFC ≥ 120: Critical (definite god object) → 0.0
 
-        Validation Results:
+        Validation Results (RFC of the largest class, as measured in October 2025):
         - click (RFC=77): 0.19 → 0.53 (+185% improvement)
           Framework with many commands now appropriately scored
         - requests (RFC=42): 0.45 → 0.81 (+80% improvement)

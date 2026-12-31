@@ -4,6 +4,8 @@ Based on CK metrics suite and research thresholds.
 """
 
 import ast
+import builtins
+import sys
 from pathlib import Path
 from typing import Any, Union, cast
 
@@ -59,6 +61,15 @@ class CouplingBetweenObjects(Metric):
         self, class_node: ast.ClassDef, tree: ast.AST, content: str
     ) -> float:
         """Calculate CBO for a single class."""
+        return float(len(self.coupled_names(class_node, tree)))
+
+    def coupled_names(self, class_node: ast.ClassDef, tree: ast.AST) -> set[str]:
+        """Return the distinct project-level and third-party names a class depends on.
+
+        Builtins and names imported from the standard library are not coupling, matching
+        the Java edition's exclusion of JDK types.
+        """
+        ignored = set(dir(builtins)) | self._stdlib_names(tree)
         coupled_classes = set()
 
         # Collect coupling from different sources
@@ -68,13 +79,29 @@ class CouplingBetweenObjects(Metric):
         coupled_classes.update(self._get_inheritance_coupling(class_node))
 
         # Filter out built-ins and self-references
-        filtered_coupling = {
+        return {
             cls
             for cls in coupled_classes
-            if cls != class_node.name and self._is_meaningful_coupling(cls)
+            if cls != class_node.name and cls not in ignored and self._is_meaningful_coupling(cls)
         }
 
-        return float(len(filtered_coupling))
+    def _stdlib_names(self, tree: ast.AST) -> set[str]:
+        """Names bound in this file by standard-library imports."""
+        names: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names.update(
+                    alias.asname or alias.name.split(".")[0]
+                    for alias in node.names
+                    if alias.name.split(".")[0] in sys.stdlib_module_names
+                )
+            elif (
+                isinstance(node, ast.ImportFrom)
+                and node.level == 0
+                and (node.module or "").split(".")[0] in sys.stdlib_module_names
+            ):
+                names.update(alias.asname or alias.name for alias in node.names)
+        return names
 
     def _get_method_coupling(self, class_node: ast.ClassDef) -> set[str]:
         """Get coupling from method signatures."""

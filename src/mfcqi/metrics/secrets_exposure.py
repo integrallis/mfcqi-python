@@ -86,9 +86,11 @@ class SecretsExposureMetric(Metric):
         real_secrets_count = 0
 
         for filename, secrets in results.items():
-            # Skip test files and examples
+            # Skip test files and examples, judged by the path below the analyzed root
+            path = Path(filename)
+            relative = path.relative_to(codebase) if path.is_relative_to(codebase) else path
             if any(
-                pattern in filename
+                pattern in f"/{relative.as_posix()}"
                 for pattern in ["test_", "example.", ".example", "fixture", "/tests/"]
             ):
                 continue

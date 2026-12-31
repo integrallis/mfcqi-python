@@ -5,6 +5,8 @@ MHF = Number of private methods / Total number of methods
 Tests follow TDD methodology - write failing test first.
 """
 
+import pytest
+
 from mfcqi.metrics.mhf import MHFMetric
 
 
@@ -110,10 +112,28 @@ class PrivateClass:
         assert result == 0.0
 
     def test_mhf_normalize(self):
-        """Test MHF normalize method."""
-        result = self.metric.normalize(0.5)
-        # Current implementation returns the value as-is
-        assert result == 0.5
+        """Hiding nothing is weak evidence of a problem; 8% hidden is enough."""
+        assert self.metric.normalize(0.0) == 0.7
+        assert self.metric.normalize(0.04) == pytest.approx(0.85)
+        assert self.metric.normalize(0.08) == 1.0
+        assert self.metric.normalize(0.9) == 1.0
+
+    def test_mhf_is_measured_over_all_classes_together(self, tmp_path):
+        """One well-encapsulated class must not hide the rest."""
+        methods = "".join(f"    def m{i}(self): pass\n" for i in range(9))
+        (tmp_path / "open.py").write_text("class Open:\n" + methods)
+        (tmp_path / "hidden.py").write_text("class Hidden:\n    def __secret(self): pass\n")
+        assert self.metric.extract(tmp_path) == 0.1
+
+    def test_mhf_ignores_test_cases_and_nested_functions(self):
+        """Neither can be hidden, so neither counts."""
+        code = """
+class TestThing:
+    def test_one(self): pass
+    async def _helper(self):
+        def inner(): pass
+"""
+        assert self.metric.extract_from_string(code) == 1.0
 
     def test_mhf_get_weight(self):
         """Test MHF get_weight method."""

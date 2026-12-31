@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Architecture analysis: dependency cycles and propagation cost for modules and packages, in terminal
+  and JSON output. Informational only; it does not affect the score.
+- Built-in detector for production code smells (long method, long parameter list, god class, deep
+  inheritance, high coupling). Code Smell Density previously needed PyExamine, which is not a
+  dependency, and otherwise found no production smells at all.
+- `mfcqi-py quality-gate` command, matching the Java edition
+- Cross-language parity fixtures shared with mfcqi-java
+
+### Changed
+- The score now uses the metric weights, as `docs/research.md` describes. They were defined but ignored, so
+  every metric counted equally.
+- LCOM counts methods that share nothing with the rest of their class; such classes used to get a
+  perfect score. Direct calls relate methods, and accessors, constants, static methods, and test
+  cases are left out. Small classes no longer dilute incohesive ones.
+- MHF is measured over all classes together instead of taking the best class. Hiding nothing scores
+  0.7 instead of 0.0, and 8% private methods is enough for 1.0.
+- RFC is the average over all classes, weighted by each class's size, instead of the largest class
+  alone. One large class no longer sets the score, and tiny classes cannot hide a god class.
+- Coupling (CBO) no longer counts builtins and standard-library imports, matching the Java edition
+
+### Fixed
+- RFC counts `async` methods
+- Scores no longer depend on parent directory names: a project under `build/` scored 0.0, one under
+  `test*/` skipped cognitive complexity, and `test_*/` disabled secret detection
+
 ## [0.0.6] - 2026-07-01
 
 ### Breaking Changes

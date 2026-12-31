@@ -8,8 +8,13 @@ import textwrap
 import threading
 from pathlib import Path
 
+import pytest
+
 
 class _FixedMetric:
+    def get_weight(self) -> float:
+        return 1.0
+
     def __init__(self, raw_value: float):
         self.raw_value = raw_value
 
@@ -21,6 +26,9 @@ class _FixedMetric:
 
 
 class _FailingMetric:
+    def get_weight(self) -> float:
+        return 1.0
+
     def extract(self, codebase: Path) -> float:
         raise RuntimeError("metric failed")
 
@@ -29,11 +37,17 @@ class _FailingMetric:
 
 
 class _EmptyMessageFailingMetric(_FailingMetric):
+    def get_weight(self) -> float:
+        return 1.0
+
     def extract(self, codebase: Path) -> float:
         raise RuntimeError
 
 
 class _BarrierMetric(_FixedMetric):
+    def get_weight(self) -> float:
+        return 1.0
+
     def __init__(self, barrier: threading.Barrier, thread_ids: set[int]):
         super().__init__(0.8)
         self.barrier = barrier
@@ -918,3 +932,22 @@ def test_single_file_detailed_metrics_with_tool_outputs():
         assert "mfcqi_score" in result
         # Should include some standard metrics
         assert "cyclomatic_complexity" in result["metrics"]
+
+
+def test_metric_weights_shape_the_score(tmp_path):
+    """A weak metric costs more the higher its evidence-based weight."""
+    from mfcqi.calculator import MFCQICalculator
+
+    calculator = MFCQICalculator()
+    assert calculator._calculate_geometric_mean([0.5, 1.0], [3.0, 1.0]) == pytest.approx(0.5**0.75)
+    assert calculator._calculate_geometric_mean([0.5, 1.0], [1.0, 3.0]) == pytest.approx(0.5**0.25)
+    assert calculator._calculate_geometric_mean([0.5], [0.0]) == 0.0
+
+    (tmp_path / "module.py").write_text("def f(x):\n    return x\n")
+    scores = calculator.get_detailed_metrics(tmp_path)
+    overall = scores.pop("mfcqi_score")
+    metrics = calculator._determine_applicable_metrics(tmp_path)
+    weights = [metrics[name].get_weight() for name in scores]
+    expected = calculator._calculate_geometric_mean(list(scores.values()), weights)
+    assert overall == pytest.approx(expected)
+    assert calculator.calculate(tmp_path) == pytest.approx(expected)

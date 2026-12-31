@@ -1,10 +1,8 @@
 """
 Method Hiding Factor (MHF) metric implementation.
 
-MHF = Number of private methods / Total number of methods
-
-This metric measures encapsulation by calculating the ratio of
-private methods to total methods in a class.
+MHF = Number of private methods / Total number of methods, over all classes together,
+as defined by the MOOD metrics suite (Brito e Abreu & Carapuca, 1994).
 """
 
 import ast
@@ -13,109 +11,61 @@ from typing import Any, Union, cast
 
 from mfcqi.core.file_utils import get_python_files
 from mfcqi.core.metric import Metric
+from mfcqi.metrics.class_members import is_dunder, methods_of
 
+# Lower end of the 8-25% range suggested for MHF; hiding more earns nothing extra.
+TARGET_MHF = 0.08
 
-class MHFVisitor(ast.NodeVisitor):
-    """AST visitor to calculate MHF for each class."""
-
-    def __init__(self) -> None:
-        self.classes: dict[str, float] = {}  # class_name -> MHF value
-        self.current_class: str | None = None
-        self.current_class_total_methods = 0
-        self.current_class_private_methods = 0
-
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        """Visit a class definition and calculate its MHF."""
-        old_class = self.current_class
-        old_total = self.current_class_total_methods
-        old_private = self.current_class_private_methods
-
-        self.current_class = node.name
-        self.current_class_total_methods = 0
-        self.current_class_private_methods = 0
-
-        # Visit all child nodes
-        self.generic_visit(node)
-
-        # Calculate MHF for this class
-        if self.current_class_total_methods > 0:
-            mhf_value = self.current_class_private_methods / self.current_class_total_methods
-        else:
-            mhf_value = 0.0
-
-        self.classes[self.current_class] = mhf_value
-
-        # Restore previous context
-        self.current_class = old_class
-        self.current_class_total_methods = old_total
-        self.current_class_private_methods = old_private
-
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        """Visit a function definition within a class."""
-        if self.current_class is not None:
-            # This is a method within a class
-            self.current_class_total_methods += 1
-
-            # Check if it's private (starts with _ but not __)
-            # According to Python conventions:
-            # - _method: protected/private
-            # - __method__: magic/special methods (not counted as private)
-            # - __method: name-mangled private
-            if node.name.startswith("_") and not node.name.startswith("__"):
-                self.current_class_private_methods += 1
-
-        self.generic_visit(node)
-
-    def get_max_mhf(self) -> float:
-        """Return the maximum MHF value among all classes."""
-        if not self.classes:
-            return 0.0
-        return float(max(self.classes.values()))
+# Score when nothing is hidden. Small, well-designed classes often have only public
+# methods, so this is weak evidence of a problem, not a failure.
+ALL_PUBLIC_SCORE = 0.7
 
 
 class MHFMetric(Metric):
     """Method Hiding Factor (MHF) metric."""
 
     def extract(self, codebase: Path) -> float:
-        """Extract MHF value from codebase.
-
-        Returns the maximum MHF value among all classes in the codebase.
-        """
+        """Extract the share of private methods across all classes in the codebase."""
         if not codebase.exists() or not codebase.is_dir():
             return 0.0
 
-        max_mhf = 0.0
-        py_files = get_python_files(codebase)
-
-        for py_file in py_files:
+        private = total = 0
+        for py_file in get_python_files(codebase):
             try:
-                content = py_file.read_text(encoding="utf-8")
-                mhf_value = self.extract_from_string(content)
-                max_mhf = max(max_mhf, mhf_value)
+                file_private, file_total = self._count_methods(py_file.read_text(encoding="utf-8"))
             except (OSError, UnicodeDecodeError, SyntaxError):
                 continue
-
-        return float(max_mhf)
+            private += file_private
+            total += file_total
+        return private / total if total else 0.0
 
     def extract_from_string(self, code: str) -> float:
-        """Extract MHF value from code string.
-
-        MHF = Number of private methods / Total number of methods
-        """
+        """Extract the share of private methods across all classes in a code string."""
         try:
-            tree = ast.parse(code)
-            visitor = MHFVisitor()
-            visitor.visit(tree)
-            return visitor.get_max_mhf()
+            private, total = self._count_methods(code)
         except SyntaxError:
             return 0.0
+        return private / total if total else 0.0
+
+    @staticmethod
+    def _count_methods(code: str) -> tuple[int, int]:
+        """Return the number of private methods and of all methods.
+
+        Private means a leading underscore, except protocol methods like ``__init__``.
+        """
+        names = [
+            method.name
+            for node in ast.walk(ast.parse(code))
+            if isinstance(node, ast.ClassDef)
+            for method in methods_of(node)
+        ]
+        private = sum(name.startswith("_") and not is_dunder(name) for name in names)
+        return private, len(names)
 
     def normalize(self, value: Union[float, dict[str, Any]]) -> float:
-        """Normalize MHF value to [0,1] range.
-        MHF is already in [0,1] range, so no normalization needed.
-        """
+        """Normalize MHF: 0.7 when nothing is hidden, rising to 1.0 at the target."""
         value = cast("float", value)  # This metric only returns float from extract()
-        return value
+        return ALL_PUBLIC_SCORE + (1.0 - ALL_PUBLIC_SCORE) * min(1.0, value / TARGET_MHF)
 
     def get_weight(self) -> float:
         """Return evidence-based weight for MHF metric.

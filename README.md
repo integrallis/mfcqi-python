@@ -105,10 +105,23 @@ The badge automatically uses color coding:
 MFCQI uses a Drake Equation-inspired geometric mean to ensure all quality factors matter:
 
   ```txt
-  MFCQI = (M₁ × M₂ × ... × Mₙ)^(1/n)
+  MFCQI = (M₁^w₁ × M₂^w₂ × ... × Mₙ^wₙ)^(1 / (w₁ + w₂ + ... + wₙ))
   ```
 
-Where n is the number of metrics applied (typically 10-13, depending on paradigm).
+Where n is the number of metrics applied (10 to 15, depending on paradigm).
+
+Each metric's weight `w` reflects how strong the published evidence for it is:
+
+| Weight | Metrics |
+| ------ | ------- |
+| 0.85   | Cyclomatic Complexity, Secrets Exposure |
+| 0.75   | Cognitive Complexity, Dependency Security |
+| 0.70   | Security (SAST) |
+| 0.65   | Halstead Volume, RFC, CBO |
+| 0.60   | Code Duplication, DIT |
+| 0.55   | MHF |
+| 0.50   | Maintainability Index, Code Smell Density, LCOM |
+| 0.40   | Documentation Coverage |
 
 ### Core Metrics (Always Included)
 
@@ -130,6 +143,17 @@ Where n is the number of metrics applied (typically 10-13, depending on paradigm
 - **MHF (Method Hiding Factor)**: Evaluates encapsulation quality (private vs public methods)
 - **CBO (Coupling Between Objects)**: Measures inter-class coupling for architectural quality
 - **LCOM (Lack of Cohesion of Methods)**: Evaluates method cohesion within classes
+
+### Architecture (Informational)
+
+Reported next to the score, but not part of it until thresholds are calibrated against reference
+projects:
+
+- **Dependency cycles**: groups of modules (and packages) that all depend on each other
+- **Propagation cost**: the average share of the system reachable from a module by following
+  dependencies, i.e. how much of it a change can touch
+
+All imports count, including those inside functions and `TYPE_CHECKING` blocks.
 
 ## Paradigm-Aware Analysis
 
@@ -240,9 +264,9 @@ Applied automatically when OO code is detected:
 
 - **RFC (Response for Class)**: Number of methods that can be executed in response to a message
 - **DIT (Depth of Inheritance Tree)**: Maximum inheritance path from class to root hierarchy
-- **MHF (Method Hiding Factor)**: Ratio of private/protected methods to total methods
+- **MHF (Method Hiding Factor)**: Share of private methods over all classes; 8% or more scores 1.0, none scores 0.7
 - **CBO (Coupling Between Objects)**: Number of classes to which a class is coupled
-- **LCOM (Lack of Cohesion of Methods)**: Connected components in method-attribute graph
+- **LCOM (Lack of Cohesion of Methods)**: Number of unrelated method groups in a class (LCOM4)
 
 ### Security Metric Details
 
