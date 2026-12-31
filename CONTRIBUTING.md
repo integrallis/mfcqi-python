@@ -70,8 +70,8 @@ uv run ruff check src/
 uv run ruff format src/
 
 # IMPORTANT: Check MFCQI score (must maintain or improve)
-uv run mfcqi analyze src/mfcqi --skip-llm
-# Current score: 0.753 - Your changes should maintain or improve this
+uv run mfcqi-py analyze src/mfcqi --skip-llm
+# Current score: 0.901 - Your changes should maintain or improve this
 ```
 
 ## Coding Standards
@@ -169,7 +169,7 @@ Brief description of changes
 - [ ] Code follows style guidelines
 - [ ] Self-review completed
 - [ ] Documentation updated
-- [ ] MFCQI score maintained or improved (≥0.753)
+- [ ] MFCQI score maintained or improved (≥0.90)
 ```
 
 ## Reporting Issues

@@ -142,8 +142,8 @@ jobs:
           MFCQI_SCORE=$(uv run mfcqi-py analyze src/mfcqi --format json --silent | python -c "import sys, json; data=json.load(sys.stdin); print(data['mfcqi_score'])")
           echo "MFCQI Score: $MFCQI_SCORE"
 
-          # Ensure quality meets minimum threshold (0.75 for releases)
-          THRESHOLD="0.75"
+          # Ensure quality meets minimum threshold (0.85 for releases)
+          THRESHOLD="0.85"
           if command -v bc >/dev/null 2>&1; then
             if (( $(echo "$MFCQI_SCORE < $THRESHOLD" | bc -l) )); then
               echo "⚠️ Warning: MFCQI score ($MFCQI_SCORE) is below recommended threshold ($THRESHOLD)"

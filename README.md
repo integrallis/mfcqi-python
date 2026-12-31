@@ -326,62 +326,29 @@ Based on the metrics used, typical MFCQI scores for different code quality level
 
 ### MFCQI's Own Score
 
-The MFCQI library achieves a score of **0.854** (85.4%) when analyzed on itself:
-
-- **0.854**: Current score analyzing `src/mfcqi`
-- **Self-validation**: Demonstrates the metrics in practice on a real codebase
-- **Continuous improvement**: Maintained through systematic refactoring
-
-Key metrics:
-
-- **Excellent documentation coverage** (97%): Comprehensive docstrings
-- **Excellent cognitive complexity** (91%): Highly readable and understandable code
-- **Excellent code duplication** (97%): Minimal redundancy through DRY principles
-- **Excellent security score** (80%): Secure subprocess usage and vulnerability management
-- **Excellent encapsulation** (MHF: 93%): Proper information hiding
-- **Good complexity metrics**: Balanced cyclomatic complexity and Halstead volume
-- **Strong overall code quality** in the "Excellent" range (≥0.80)
-
-Example cli usage:
+The MFCQI library scores **0.901** when analyzed on itself:
 
 ```bash
-➜ mfcqi-py analyze src/mfcqi --model ollama:codellama:7b
-⠦ ✅ Metrics calculated (MFCQI Score: 0.85) in 3.0s 0:00:03
-⠧ ✅ AI recommendations generated
-╭───────────────────────── ✨ MFCQI Analysis Results ──────────────────────────╮
-│                                                                              │
-│  ⭐ MFCQI Score: 0.854                                                       │
-│                                                                              │
-│  📊 Metrics Breakdown:                                                       │
-│   Metric                      Score     Rating                               │
-│   Cyclomatic Complexity        0.74    ✅ Good                               │
-│   Cognitive Complexity         0.91  ⭐ Excellent                            │
-│   Halstead Volume              0.69    ✅ Good                               │
-│   Maintainability Index        0.63    ✅ Good                               │
-│   Code Duplication             0.97  ⭐ Excellent                            │
-│   Documentation Coverage       0.97  ⭐ Excellent                            │
-│   Security Score               0.80  ⭐ Excellent                            │
-│   RFC (Response for Class)     1.00  ⭐ Excellent                            │
-│   DIT (Depth of Inheritance)   1.00  ⭐ Excellent                            │
-│   MHF (Method Hiding Factor)   0.93  ⭐ Excellent                            │
-│                                                                              │
-│  🤖 AI Recommendations (ollama:codellama:7b):                                │
-│    1. 🟡 Use a secure method for handling user input, such as the            │
-│  `subprocess` module's `check_output()` function with the `shell=False`      │
-│  argument set to `True`. This will help prevent shell injection attacks.     │
-│    2. 🟢 Consider using a different library or tool for running              │
-│  subprocesses, such as the `psutil` module, which provides more advanced     │
-│  features for managing processes.                                            │
-│    3. 🟡 Implement input validation and sanitization for all user inputs to  │
-│  prevent malicious data from being passed to the subprocess.                 │
-│    4. 🟢 Use a secure method for storing sensitive data, such as encrypted   │
-│  storage or secure communication protocols.                                  │
-│    5. 🟡 Implement access controls and authentication mechanisms to ensure   │
-│  that only authorized users can access the subprocesses.                     │
-│                                                                              │
-│  ⚡ Local processing: 12.3s                                                   │
-│                                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
+➜ mfcqi-py analyze src/mfcqi --skip-llm
+
+  🏆 MFCQI Score: 0.901
+
+   Metric                      Score     Rating
+   Cyclomatic Complexity        0.76    ✅ Good
+   Cognitive Complexity         0.92  ⭐ Excellent
+   Halstead Volume              0.89  ⭐ Excellent
+   Maintainability Index        0.81  ⭐ Excellent
+   Code Duplication             0.97  ⭐ Excellent
+   Documentation Coverage       1.00  ⭐ Excellent
+   Security Score               0.94  ⭐ Excellent
+   Dependency Security          1.00  ⭐ Excellent
+   Secrets Exposure             1.00  ⭐ Excellent
+   Code Smell Density           0.82  ⭐ Excellent
+   RFC (Response for Class)     0.88  ⭐ Excellent
+   DIT (Depth of Inheritance)   1.00  ⭐ Excellent
+   MHF (Method Hiding Factor)   1.00  ⭐ Excellent
+   Cbo                          0.74    ✅ Good
+   Lcom                         0.87  ⭐ Excellent
 ```
 
 ## Research Foundation
@@ -392,7 +359,7 @@ MFCQI is based on extensive research in code quality metrics with **Python-speci
 
 MFCQI underwent some empirical validation to ensure accuracy for Python codebases:
 
-**Reference Libraries Tested**:
+**Reference Libraries Tested** (October 2025 scores; the scoring has changed since):
 - **requests** (0.874) - Gold standard HTTP library
 - **click** (0.779) - Comprehensive CLI framework
 - **mfcqi itself** (0.854) - Self-scoring validation
